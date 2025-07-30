@@ -6,7 +6,9 @@
   "scripts": {
     "compile": "tsc --noEmit",
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "build:chrome": "TARGET=chrome vite build",
+    "build:firefox": "TARGET=chrome vite build"
   },
   "devDependencies": {
     "@types/webextension-polyfill": "^0.10.0",
