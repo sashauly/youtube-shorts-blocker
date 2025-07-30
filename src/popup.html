@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="./popup.css" />
+    <script type="module" src="./popup.ts"></script>
+    <title>YouTube Shorts Blocker</title>
+  </head>
+  <body>
+    <h1>YouTube Shorts Blocker</h1>
+    <div class="settings-container">
+      <div class="controls">
+        <button id="selectAll">Select All</button>
+        <button id="unselectAll">Unselect All</button>
+        <button id="resetToDefault">Reset</button>
+      </div>
+
+      <div class="setting-item" title="Hide Shorts Sections">
+        <div class="checkbox-container">
+          <input type="checkbox" id="blockShortsSections" />
+          <label for="blockShortsSections">Hide Shorts Sections</label>
+        </div>
+        <p class="description">
+          Hides "Shorts" shelves/sections on homepage, subscription feed, etc.
+        </p>
+      </div>
+      <div class="setting-item" title="Hide Shorts Videos">
+        <div class="checkbox-container">
+          <input type="checkbox" id="blockShortsVideos" />
+          <label for="blockShortsVideos">Hide Individual Shorts Videos</label>
+        </div>
+        <p class="description">
+          Hides individual Shorts videos in search results and recommended
+          videos.
+        </p>
+      </div>
+      <div class="setting-item" title="Hide Shorts UI Elements">
+        <div class="checkbox-container">
+          <input type="checkbox" id="hideShortsUIElements" />
+          <label for="hideShortsUIElements">Hide Shorts UI Elements</label>
+        </div>
+        <p class="description">
+          Hides Shorts chips, sidebar links, and other UI elements related to
+          Shorts.
+        </p>
+      </div>
+      <div class="setting-item" title="Hide Mobile Shorts UI">
+        <div class="checkbox-container">
+          <input type="checkbox" id="blockMobileShortsUI" />
+          <label for="blockMobileShortsUI">Hide Mobile Shorts UI</label>
+        </div>
+        <p class="description">
+          Applies mobile-specific visual modifications to hide Shorts UI
+          elements.
+        </p>
+      </div>
+      <div class="setting-item" title="Redirect Shorts to Regular Player">
+        <div class="checkbox-container">
+          <input type="checkbox" id="redirectShorts" />
+          <label for="redirectShorts">Redirect Shorts to Regular Player</label>
+        </div>
+        <p class="description">
+          Redirects Shorts URLs to the regular YouTube player for a better
+          viewing experience. (Independent of other blocking)
+        </p>
+      </div>
+    </div>
+  </body>
+</html>
