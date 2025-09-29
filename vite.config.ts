@@ -19,4 +19,7 @@ export default defineConfig({
       watchFilePaths: ["package.json", "manifest.json"],
     }),
   ],
+  build: {
+    sourcemap: true,
+  },
 });
