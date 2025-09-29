@@ -10,6 +10,7 @@ const CHECKBOX_MAP: { id: string; key: keyof ExtensionSettings }[] = [
   { id: "hideShortsUIElements", key: StorageKeys.HIDE_SHORTS_UI_ELEMENTS },
   { id: "blockMobileShortsUI", key: StorageKeys.BLOCK_MOBILE_SHORTS_UI },
   { id: "redirectShorts", key: StorageKeys.REDIRECT_SHORTS },
+  { id: "debugMode", key: "debugMode" as keyof ExtensionSettings },
 ];
 
 const allCheckboxes: HTMLInputElement[] = [];
@@ -82,7 +83,7 @@ async function saveSetting(
       [key]: value,
     },
   });
-  console.log(`Setting ${key} updated to: ${value}`);
+  console.log(`[YSA-POPUP] Setting ${key} updated to: ${value}`);
 }
 
 /**
@@ -104,7 +105,7 @@ async function handleControlButtons(selectAll: boolean): Promise<void> {
     type: "SAVE_SETTINGS",
     payload: settingsToSave,
   });
-  console.log(`${selectAll ? "Selected" : "Unselected"} all blocking options.`);
+  console.log(`[YSA-POPUP] ${selectAll ? "Selected" : "Unselected"} all blocking options.`);
   // No need to call loadAndApplySettings here, the background script will relay changes
   // and the content script will handle. The UI is already updated by direct checkbox assignment.
 }
@@ -128,6 +129,6 @@ async function handleResetToDefault(): Promise<void> {
     type: "SAVE_SETTINGS",
     payload: settingsToSave,
   });
-  console.log("Settings reset to default.");
+  console.log("[YSA-POPUP] Settings reset to default.");
   // No need to call loadAndApplySettings here
 }
