@@ -8,24 +8,39 @@ import { ExtensionMessage, ExtensionSettings, StorageKeys } from "./types";
 
 // --- Configuration for Selectors ---
 const SELECTORS = {
+  // Primary Feeds/Containers (Targets for MutationObserver)
+  MAIN_CONTENT_CONTAINER: "ytd-page-manager",
+  FEED_CONTAINER:
+    "ytd-two-column-browse-results-renderer, ytd-feed-filter-chip-bar-renderer, #primary",
+
+  // UI Elements
   SHORTS_CHIP: "yt-chip-cloud-chip-renderer",
   SHORTS_TEXT_ELEMENT: "#text",
+  SHORTS_TITLE_LINK: 'a[title="Shorts"]',
+  YT_TAB_SHAPE_SHORTS: 'yt-tab-shape[tab-title="Shorts"]',
+
+  // Shorts Sections to Block/Hide/Remove
   VIDEO_RENDERER: "ytd-video-renderer",
   SHORTS_HREF_ATTR: '[href*="/shorts/"]',
   MOBILE_SHORTS_LINK: 'a[href*="/shorts"]',
-  PIVOT_SHORTS: ".pivot-shorts",
   SHORTS_SHELF: "ytd-reel-shelf-renderer",
-  SHORTS_TITLE_LINK: 'a[title="Shorts"]',
-  SHORTS_CONTAINER: "#shorts-container",
-  AD_SLOT_RENDERER: "ytd-ad-slot-renderer",
   RICH_SHELF_SHORTS: "ytd-rich-shelf-renderer[is-shorts]",
   GRID_SHELF_VIEW_MODEL: "grid-shelf-view-model",
-  PROMOTED_SPARKLES: "ytm-promoted-sparkles-web-renderer",
   REEL_ITEM_RENDERER: "ytd-reel-item-renderer",
-  YT_TAB_SHAPE_SHORTS: 'yt-tab-shape[tab-title="Shorts"]',
-  OVERLAY_ADS: "ytd-promoted-sparkles-text-renderer",
+  PIVOT_SHORTS: ".pivot-shorts",
+  SHORTS_CONTAINER: "#shorts-container", // Mobile
+
+  // Ad Selectors to Block/Hide
+  AD_SLOT_RENDERER: "ytd-ad-slot-renderer",
+  PROMOTED_SPARKLES:
+    "ytm-promoted-sparkles-web-renderer, ytd-promoted-sparkles-web-renderer",
+  OVERLAY_ADS: "ytd-promoted-sparkles-text-renderer, .ytp-ad-overlay-container",
   COMPANION_ADS: "ytd-companion-ad-renderer",
   DISPLAY_ADS: "ytd-display-ad-renderer",
+  FEED_AD: "ytd-ad-slot-renderer, ytd-promoted-video-renderer",
+
+  // Custom marker for already processed elements (EFFICIENCY)
+  PROCESSED_ATTR: "data-yb-processed",
 };
 
 /**
@@ -37,53 +52,74 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   redirectShorts: true,
   hideShortsUIElements: true,
   blockMobileShortsUI: true,
+  debugMode: false,
 };
 
 // --- Global State ---
-let currentSettings: ExtensionSettings = { ...DEFAULT_SETTINGS }; // Initialize with defaults
+let currentSettings: ExtensionSettings = { ...DEFAULT_SETTINGS };
 
-// ID for the dynamically injected style tag
+function debugLog(level: "log" | "warn" | "error", ...args: any[]): void {
+  if (currentSettings.debugMode) {
+    const prefix = "[YSA-DEBUG]";
+    switch (level) {
+      case "warn":
+        console.warn(prefix, ...args);
+        break;
+      case "error":
+        console.error(prefix, ...args);
+        break;
+      case "log":
+      default:
+        console.log(prefix, ...args);
+        break;
+    }
+  }
+}
+
 const STYLE_TAG_ID = "youtube-blocker-styles";
-let shortsRedirectIntervalId: number | null = null; // To manage the interval lifecycle
 
 // --- Initialization ---
 (async () => {
   await loadSettings();
-  injectStyles(); // Inject initial styles based on loaded settings
+
+  handleShortsRedirection();
+
+  injectStyles();
   setupListeners();
 
-  applyBlockingLogic(); // Initial DOM manipulations
-  setupObservers();
+  applyBlockingLogic();
 
-  // Shorts redirection is independent and always checks its own toggle
-  setupShortsRedirectInterval();
+  const initializeObservers = () => {
+    applyBlockingLogic();
+    setupObservers();
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeObservers);
+  } else {
+    initializeObservers();
+  }
 })();
 
 /**
  * Loads settings from local storage and updates currentSettings.
- * Also sets default values in local storage if not present.
  */
 async function loadSettings(): Promise<void> {
   const stored = (await browser.storage.local.get(
     Object.values(StorageKeys)
   )) as Partial<ExtensionSettings>;
-
-  // Merge stored settings with defaults to ensure all keys are present
   currentSettings = { ...DEFAULT_SETTINGS, ...stored };
-
-  // Ensure all current effective settings (including defaults) are written back
   await browser.storage.local.set(currentSettings);
 }
 
 /**
  * Generates the CSS rules based on current settings.
- * @param settings The current extension settings.
- * @returns {string} The CSS string to inject.
+ * FIX: Ad blocking rules are now included here for maximum efficiency.
  */
 function generateDynamicStyles(settings: ExtensionSettings): string {
   let css = "";
 
-  // Shorts Blocking (each block depends on its own toggle)
+  // Shorts Section Blocking (CSS is preferred)
   if (settings.blockShortsSections) {
     css += `
       ${SELECTORS.SHORTS_SHELF},
@@ -93,14 +129,28 @@ function generateDynamicStyles(settings: ExtensionSettings): string {
         display: none !important;
       }\n`;
   }
+
+  // Shorts UI Blocking
   if (settings.hideShortsUIElements) {
     css += `
       ${SELECTORS.SHORTS_TITLE_LINK},
-      /* ${SELECTORS.YT_TAB_SHAPE_SHORTS}, */
+      ${SELECTORS.YT_TAB_SHAPE_SHORTS},
       yt-chip-cloud-chip-renderer[title="Shorts"] {
         display: none !important;
       }\n`;
   }
+
+  // Ad Blocking
+  css += `
+    ${SELECTORS.AD_SLOT_RENDERER},
+    ${SELECTORS.PROMOTED_SPARKLES},
+    ${SELECTORS.FEED_AD},
+    ${SELECTORS.OVERLAY_ADS},
+    ${SELECTORS.COMPANION_ADS},
+    ${SELECTORS.DISPLAY_ADS} {
+      display: none !important;
+    }\n`;
+
   // Specific to mobile shorts player UI
   if (settings.blockMobileShortsUI) {
     css += `
@@ -154,9 +204,8 @@ function setupListeners(): void {
   browser.runtime.onMessage.addListener(async (message: ExtensionMessage) => {
     if (message.type === "UPDATE_SETTINGS") {
       let settingsChanged = false;
-      const oldRedirectsState = currentSettings.redirectShorts; // Capture old state for re-evaluating interval
+      const oldRedirectsState = currentSettings.redirectShorts;
 
-      // Update currentSettings based on the payload received
       for (const key of Object.keys(message.payload) as Array<
         keyof ExtensionSettings
       >) {
@@ -166,7 +215,8 @@ function setupListeners(): void {
         ) {
           (currentSettings as any)[key] = (message.payload as any)[key];
           settingsChanged = true;
-          console.log(
+          debugLog(
+            "log",
             `Setting '${key}' updated to:`,
             (message.payload as any)[key]
           );
@@ -174,27 +224,36 @@ function setupListeners(): void {
       }
 
       if (settingsChanged) {
-        injectStyles(); // Update injected CSS immediately
-        applyBlockingLogic(); // Re-run DOM manipulations based on new settings
+        injectStyles();
+        applyBlockingLogic();
 
-        // --- Handle redirectShorts state change independently ---
-        if (oldRedirectsState !== currentSettings.redirectShorts) {
-          setupShortsRedirectInterval(); // Restart interval to reflect new redirectShorts state
+        if (
+          oldRedirectsState !== currentSettings.redirectShorts &&
+          currentSettings.redirectShorts
+        ) {
+          handleShortsRedirection();
         }
       }
     }
   });
+
+  // Listener for YouTube's SPA navigation
+  window.addEventListener("popstate", handleShortsRedirection);
 }
 
 /**
  * Contains the core logic for removing/hiding Shorts and ads via DOM manipulation.
- * Called initially and on DOM mutations.
+ * EFFICIENCY: Queries use the ':not([data-yb-processed])' selector.
  */
 function applyBlockingLogic(): void {
-  // Remove Shorts chips from UI if enabled
+  const unprocessedSelector = `:not([${SELECTORS.PROCESSED_ATTR}="true"])`;
+
+  // 1. Remove Shorts chips from UI if enabled
   if (currentSettings.hideShortsUIElements) {
     document
-      .querySelectorAll<HTMLElement>(SELECTORS.SHORTS_CHIP)
+      .querySelectorAll<HTMLElement>(
+        `${SELECTORS.SHORTS_CHIP}${unprocessedSelector}`
+      )
       .forEach((chip) => {
         const textElement = chip.querySelector<HTMLElement>(
           SELECTORS.SHORTS_TEXT_ELEMENT
@@ -205,43 +264,41 @@ function applyBlockingLogic(): void {
       });
   }
 
-  // Remove Shorts video renderers from feeds if enabled
+  // 2. Remove Shorts video renderers from feeds if enabled
   if (currentSettings.blockShortsVideos) {
     document
       .querySelectorAll<HTMLElement>(
-        `${SELECTORS.VIDEO_RENDERER}:has(${SELECTORS.SHORTS_HREF_ATTR})`
+        `${SELECTORS.VIDEO_RENDERER}:has(${SELECTORS.SHORTS_HREF_ATTR})${unprocessedSelector}`
       )
       .forEach((videoRenderer) => {
+        videoRenderer.setAttribute(SELECTORS.PROCESSED_ATTR, "true");
         videoRenderer.parentNode?.removeChild(videoRenderer);
       });
   }
 
-  // Handle specific mobile YouTube Shorts UI if enabled
+  // 3. Handle specific mobile YouTube Shorts UI if enabled
   if (
     window.location.href.includes("m.youtube.com") &&
     currentSettings.blockMobileShortsUI
   ) {
     document
-      .querySelectorAll<HTMLElement>(SELECTORS.MOBILE_SHORTS_LINK)
+      .querySelectorAll<HTMLElement>(`a[href*="/shorts"]${unprocessedSelector}`)
       .forEach((link) => {
         const parent = link.parentElement;
         if (parent) {
           parent.classList.add("blocked-parent");
           parent.setAttribute("title", "Blocked by Remove YouTube Shorts");
+          link.setAttribute(SELECTORS.PROCESSED_ATTR, "true");
         }
       });
   }
 
-  // Remove specific general shorts sections if enabled
+  // 4. Remove specific general shorts sections (one-off)
   if (currentSettings.blockShortsSections) {
     document
       .querySelector<HTMLElement>(SELECTORS.PIVOT_SHORTS)
       ?.parentElement?.remove();
   }
-
-  // No explicit calls for `blockVideoAds` or `blockDisplayAds` here as these are
-  // primarily handled by CSS `display: none !important;` rules defined in `generateDynamicStyles`.
-  // If you later add JS-based ad skipping (e.g., clicking skip buttons), that logic would go here.
 }
 
 /**
@@ -249,58 +306,99 @@ function applyBlockingLogic(): void {
  */
 function handleShortsRedirection(): void {
   if (!currentSettings.redirectShorts) {
-    // Only check this specific toggle
     return;
   }
 
   const url = window.location.href;
-  if (url.includes("/shorts")) {
+  if (url.includes("/shorts/")) {
     const match = url.match(/shorts\/(.+)/);
-    const videoId = match && match[1];
+    const videoId = match && match[1]?.split("?")[0];
+
     if (videoId) {
       const standardUrl = `https://www.youtube.com/watch?v=${videoId}`;
-      history.replaceState(null, "", standardUrl);
-      window.location.href = standardUrl;
+
+      if (window.location.href !== standardUrl) {
+        debugLog("log", `Redirecting Shorts to standard video: ${standardUrl}`);
+        window.location.replace(standardUrl);
+      }
     }
   }
 }
 
 /**
  * Sets up a MutationObserver to apply blocking logic on DOM changes.
- * This should run to keep blocking elements that are dynamically loaded.
- * It will implicitly rely on individual settings inside `applyBlockingLogic`.
  */
 function setupObservers(): void {
-  // If you need to stop/start the observer based on whether *any* blocking setting
-  // is true, you would need to manage its lifecycle more actively.
-  // For now, it starts once and applyBlockingLogic handles per-setting checks.
+  const containerSelectors = [
+    SELECTORS.MAIN_CONTENT_CONTAINER,
+    SELECTORS.FEED_CONTAINER,
+    "#page-manager",
+  ];
 
-  const observer = new MutationObserver(() => {
-    applyBlockingLogic(); // Always call, logic inside checks specific toggles
+  let targetNode: Node | null = null;
+  for (const selector of containerSelectors) {
+    targetNode = document.querySelector(selector);
+    if (targetNode) break;
+  }
+
+  if (!targetNode) {
+    targetNode = document.body;
+  }
+
+  const RELEVANT_SELECTORS = [
+    SELECTORS.VIDEO_RENDERER,
+    SELECTORS.SHORTS_CHIP,
+    SELECTORS.MOBILE_SHORTS_LINK,
+    SELECTORS.AD_SLOT_RENDERER,
+    SELECTORS.FEED_AD,
+    SELECTORS.SHORTS_SHELF,
+    SELECTORS.RICH_SHELF_SHORTS,
+    SELECTORS.REEL_ITEM_RENDERER,
+  ].join(", ");
+
+  let timeout: number | null = null;
+
+  const mutationCallback: MutationCallback = (mutationsList) => {
+    // 1. Check if any mutation is relevant (a new container for Shorts/Ads was added)
+    const isRelevant = mutationsList.some((mutation) => {
+      if (mutation.type === "childList" && mutation.addedNodes.length > 0) {
+        for (const node of Array.from(mutation.addedNodes)) {
+          // Check the added node itself and its descendants for relevant selectors
+          if (node.nodeType === 1 /* Element node */) {
+            const element = node as Element;
+            try {
+              if (element.matches(RELEVANT_SELECTORS)) return true;
+              if (element.querySelector(RELEVANT_SELECTORS)) return true;
+            } catch (e) {
+              // Ignore errors from malformed selectors during mutation checks
+            }
+          }
+        }
+      }
+      return false;
+    });
+
+    // 2. Only run the debounced logic if a relevant node was added
+    if (isRelevant) {
+      if (timeout) {
+        clearTimeout(timeout);
+      }
+      timeout = window.setTimeout(() => {
+        applyBlockingLogic();
+        timeout = null;
+      }, 100);
+    }
+  };
+
+  const observer = new MutationObserver(mutationCallback);
+
+  observer.observe(targetNode, {
+    childList: true,
+    subtree: true,
   });
 
-  observer.observe(document.body, { childList: true, subtree: true });
-}
-
-/**
- * Sets up an interval to continuously check and redirect Shorts URLs.
- * This interval's lifecycle is now tied directly to `redirectShorts` setting.
- */
-function setupShortsRedirectInterval(): void {
-  // Clear any existing interval to ensure only one is active
-  if (shortsRedirectIntervalId !== null) {
-    clearInterval(shortsRedirectIntervalId);
-    shortsRedirectIntervalId = null;
-  }
-
-  if (currentSettings.redirectShorts) {
-    // Only start if redirect is enabled
-    shortsRedirectIntervalId = window.setInterval(() => {
-      try {
-        handleShortsRedirection();
-      } catch (error) {
-        console.error("Error during shorts redirect interval:", error);
-      }
-    }, 1000); // Check every second
-  }
+  debugLog(
+    "log",
+    `MutationObserver set up on: ${targetNode.nodeName} (Filtered & Debounced)`
+  );
 }
