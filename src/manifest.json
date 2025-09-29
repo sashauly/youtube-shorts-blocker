@@ -26,9 +26,7 @@
     }
   },
   "permissions": [
-    "storage",
-    "activeTab",
-    "scripting"
+    "storage"
   ],
   "host_permissions": [
     "*://*.youtube.com/*"
