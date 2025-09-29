@@ -30,6 +30,7 @@ export interface ExtensionSettings {
   redirectShorts: boolean;
   hideShortsUIElements: boolean;
   blockMobileShortsUI: boolean;
+  debugMode: boolean;
 }
 
 /**
