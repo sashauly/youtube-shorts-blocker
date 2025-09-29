@@ -4,10 +4,20 @@
  */
 
 import browser from "webextension-polyfill";
-import {
-  ExtensionMessage,
-  PopupMessage,
-} from "./types";
+import { ExtensionMessage, PopupMessage } from "./types";
+
+// --- Configuration ---
+const YOUTUBE_URL_PATTERN = "*://*.youtube.com/*";
+
+function debugLog(level: "log" | "warn" | "error", ...args: any[]): void {
+  const prefix = "[YSA-BG]";
+  switch (level) {
+    case "log":
+    default:
+      console.log(prefix, ...args);
+      break;
+  }
+}
 
 // --- Message Listener for Inter-Script Communication ---
 browser.runtime.onMessage.addListener(
@@ -16,23 +26,39 @@ browser.runtime.onMessage.addListener(
       const settingsToSave = message.payload;
       try {
         await browser.storage.local.set(settingsToSave);
-        console.log("Settings saved:", settingsToSave);
+        debugLog("log", "Settings saved:", settingsToSave);
 
-        // Relay updated settings to active content scripts
-        const tabs = await browser.tabs.query({
-          active: true,
-          currentWindow: true,
+        const youtubeTabs = await browser.tabs.query({
+          url: YOUTUBE_URL_PATTERN,
         });
-        if (tabs[0]?.id) {
-          await browser.tabs.sendMessage(tabs[0].id, {
-            type: "UPDATE_SETTINGS",
-            payload: settingsToSave,
-          });
-          console.log(`Relayed settings update to tab ${tabs[0].id}`);
-        }
+
+        const sendMessagePromises = youtubeTabs.map((tab) => {
+          if (tab.id) {
+            return browser.tabs
+              .sendMessage(tab.id, {
+                type: "UPDATE_SETTINGS",
+                payload: settingsToSave,
+              })
+              .catch((error) => {
+                if (!error.message.includes("Could not establish connection")) {
+                  console.warn(
+                    `Error relaying settings to tab ${tab.id}:`,
+                    error.message
+                  );
+                }
+              });
+          }
+          return Promise.resolve();
+        });
+
+        await Promise.allSettled(sendMessagePromises);
+        debugLog(
+          "log",
+          `Relayed settings update to ${youtubeTabs.length} YouTube tabs.`
+        );
       } catch (error) {
         console.error("Error saving or relaying settings:", error);
       }
     }
-  },
+  }
 );
