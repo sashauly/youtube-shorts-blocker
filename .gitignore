@@ -29,4 +29,6 @@ dist-ssr
 
 # packed extension
 *.crx
+*.xpi
+*.zip
 *.pem
