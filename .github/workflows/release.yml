@@ -1,0 +1,79 @@
+on:
+  push:
+    tags:
+      - "v[0-9]+.*"
+  workflow_dispatch:
+
+name: Hardcoded WebExtension Release (Proven Pattern)
+
+jobs:
+  release:
+    name: Build and Upload Release Assets
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # ------------------------------------------------------------------
+      # 1. Setup pnpm (Proven to work first)
+      # ------------------------------------------------------------------
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10 # Hardcoded to a recent major version like you have
+          run_install: false
+
+      # ------------------------------------------------------------------
+      # 2. Setup Node.js and Caching (Proven to work second)
+      # ------------------------------------------------------------------
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20" # Hardcoded
+          cache: "pnpm"
+          cache-dependency-path: pnpm-lock.yaml # Hardcoded path to root lock file
+
+      # ------------------------------------------------------------------
+      # 3. Build Steps (pnpm is now guaranteed to be on the PATH)
+      # ------------------------------------------------------------------
+      - name: Install Node Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Build and Pack Scripts
+        run: pnpm run pack
+
+      # ------------------------------------------------------------------
+      # Release and Upload Steps (Hardcoded File Paths)
+      # ------------------------------------------------------------------
+      - name: Create GitHub Release
+        id: create_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          files: |
+            # Hardcoded file names at the root 
+            ysb-chrome.zip
+            ysb-firefox.zip
+
+      - name: Create CRX file (Chrome Web Store)
+        id: create_crx
+        uses: cardinalby/webext-buildtools-chrome-crx-action@v2
+        with:
+          zipFilePath: ysb-chrome.zip
+          crxFilePath: ysb-chrome-${{ github.ref_name }}.crx
+          privateKey: ${{ secrets.CRX_PRIVATE_KEY }}
+
+      - name: Upload CRX Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ysb-chrome-${{ github.ref_name }}.crx
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
